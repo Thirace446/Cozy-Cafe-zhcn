@@ -14,6 +14,7 @@ import io.github.chakyl.cozycafe.gui.CafeManagerMenu;
 import io.github.chakyl.cozycafe.gui.CafeStatsMenu;
 import io.github.chakyl.cozycafe.gui.CafeStatsScreen;
 import io.github.chakyl.cozycafe.gui.MenuSelectorMenu;
+import io.github.chakyl.cozycafe.item.CafeManagerItem;
 import io.github.chakyl.cozycafe.item.CafeSignItem;
 import io.github.chakyl.cozycafe.item.DirtyServingPlateItem;
 import io.github.chakyl.cozycafe.item.ServingPlateItem;
@@ -24,6 +25,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.inventory.MenuType;
@@ -50,6 +52,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static io.github.chakyl.cozycafe.CozyCafe.MODID;
+import static io.github.chakyl.cozycafe.CozyCafe.loc;
 
 @SuppressWarnings("unused")
 public final class CozyRegistry {
@@ -61,6 +64,7 @@ public final class CozyRegistry {
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
     private static final DeferredRegister<MenuType<?>> MENU_TYPES = DeferredRegister.create(Registries.MENU, MODID);
     private static final DeferredRegister.DataComponents DATA_COMPONENT_TYPES = DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, CozyCafe.MODID);
+    public static final DeferredRegister<ResourceLocation> CUSTOM_STATS = DeferredRegister.create(Registries.CUSTOM_STAT, CozyCafe.MODID);
 
     public static void register(IEventBus modEventBus) {
         BLOCKS.register(modEventBus);
@@ -70,6 +74,7 @@ public final class CozyRegistry {
         ITEMS.register(modEventBus);
         MENU_TYPES.register(modEventBus);
         DATA_COMPONENT_TYPES.register(modEventBus);
+        CUSTOM_STATS.register(modEventBus);
         CREATIVE_MODE_TABS.register(modEventBus);
 
 
@@ -79,13 +84,14 @@ public final class CozyRegistry {
         ItemRegistry.init();
         MenuRegistry.init();
         DataComponentsRegistry.init();
+        CustomStatsRegistry.init();
         CreativeTabReg.init();
     }
 
     public static final class BlockRegistry {
         public static void init() {}
 
-        public static final DeferredHolder<Block, Block> CAFE_MANAGER = registerWithItem("cafe_manager", () ->  new CafeManagerBlock(BlockBehaviour.Properties.of().mapColor(MapColor.METAL).sound(SoundType.METAL).noOcclusion().strength(1.5F, 6.0F)));
+        public static final DeferredHolder<Block, Block> CAFE_MANAGER = registerWithItem("cafe_manager", () ->  new CafeManagerBlock(BlockBehaviour.Properties.of().mapColor(MapColor.METAL).sound(SoundType.METAL).noOcclusion().strength(1.5F, 6.0F)), (blockObj) -> ItemRegistry.register("cafe_manager", () -> new CafeManagerItem(blockObj.get(), new Item.Properties())));
         public static final DeferredHolder<Block, Block> CAFE_SIGN = registerWithItem("cafe_sign", () ->  new CafeSignBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).sound(SoundType.WOOD).noOcclusion().strength(1.5F, 6.0F)), (blockObj) -> ItemRegistry.register("cafe_sign", () -> new CafeSignItem(blockObj.get(), new Item.Properties())));
         public static final DeferredHolder<Block, Block> CAFE_MENU = registerWithItem("cafe_menu", () ->  new CafeMenuBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).sound(SoundType.WOOD).noOcclusion().strength(1.5F, 6.0F)));
         public static final DeferredHolder<Block, Block> PLATING_STATION = registerWithItem("plating_station", () ->  new PlatingStationBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).sound(SoundType.WOOD).noOcclusion().strength(1.5F, 6.0F)));
@@ -175,6 +181,13 @@ public final class CozyRegistry {
         public static final DeferredHolder<DataComponentType<?>, DataComponentType<BlockPos>> LINKED_MANAGER = DATA_COMPONENT_TYPES.registerComponentType("linked_manager", builder-> builder.persistent(BlockPos.CODEC));
         public static final DeferredHolder<DataComponentType<?>, DataComponentType<ItemContainerContents>> PLATED_FOOD = DATA_COMPONENT_TYPES.registerComponentType("plated_food", builder -> builder.persistent(ItemContainerContents.CODEC).networkSynchronized(ItemContainerContents.STREAM_CODEC));
         public static final DeferredHolder<DataComponentType<?>, DataComponentType<CompoundTag>> CAFE_DATA = DATA_COMPONENT_TYPES.registerComponentType("cafe_data", builder-> builder.persistent(CompoundTag.CODEC).networkSynchronized(ByteBufCodecs.COMPOUND_TAG));
+    }
+    public static final class CustomStatsRegistry {
+        public static void init() {}
+
+        public static final DeferredHolder<ResourceLocation, ResourceLocation> DISHES_SERVED = CUSTOM_STATS.register("dishes_served", () -> loc("dishes_served"));
+        public static final DeferredHolder<ResourceLocation, ResourceLocation> DISHES_CLEANED = CUSTOM_STATS.register("dishes_cleaned", () -> loc("dishes_cleaned"));
+
     }
 
     public static final class CreativeTabReg {

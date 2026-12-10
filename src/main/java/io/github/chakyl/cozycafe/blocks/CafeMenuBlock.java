@@ -2,8 +2,11 @@ package io.github.chakyl.cozycafe.blocks;
 
 import io.github.chakyl.cozycafe.CozyRegistry;
 import io.github.chakyl.cozycafe.blockentities.CafeMenuBlockEntity;
+import io.github.chakyl.cozycafe.modevents.CafeOpenedEvent;
+import io.github.chakyl.cozycafe.modevents.DishServedEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -24,6 +27,7 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 
 import javax.annotation.Nullable;
@@ -71,10 +75,14 @@ public class CafeMenuBlock extends Block implements EntityBlock {
             BlockEntity entity = pLevel.getBlockEntity(pPos);
             ItemStack handStack = pPlayer.getItemInHand(pHand);
             if (entity instanceof CafeMenuBlockEntity cafeMenuBlockEntity) {
-                if (!handStack.isEmpty() && cafeMenuBlockEntity.canServe()) {
-                    pPlayer.swing(pHand);
-                    cafeMenuBlockEntity.handleServe(pPos, pPlayer, handStack);
-                    return ItemInteractionResult.CONSUME;
+                if (cafeMenuBlockEntity.canServe()) {
+                    if (!handStack.isEmpty()) {
+                        pPlayer.swing(pHand);
+                        cafeMenuBlockEntity.handleServe(pPos, pPlayer, handStack);
+                        return ItemInteractionResult.CONSUME;
+                    } else {
+                        pPlayer.displayClientMessage(Component.translatable("block.cozycafe.cafe_menu.customer_wants", Component.translatable(cafeMenuBlockEntity.getRequestedItem().getDescriptionId())), true);
+                    }
                 } else {
                     cafeMenuBlockEntity.handleClearDirtyIfPossible(pPos, pPlayer, handStack);
                 }

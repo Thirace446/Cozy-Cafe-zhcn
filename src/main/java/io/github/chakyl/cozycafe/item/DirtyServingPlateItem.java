@@ -1,11 +1,13 @@
 package io.github.chakyl.cozycafe.item;
 
 import io.github.chakyl.cozycafe.CozyRegistry;
+import io.github.chakyl.cozycafe.modevents.DishCleanedEvent;
 import io.github.chakyl.cozycafe.tags.CozyTags;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -17,6 +19,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.neoforged.neoforge.common.NeoForge;
 
 public class DirtyServingPlateItem extends Item {
     private static final int CLEAN_DURATION = 30;
@@ -40,6 +43,7 @@ public class DirtyServingPlateItem extends Item {
         Level level = pContext.getLevel();
         BlockPos pos = pContext.getClickedPos();
         Player player = pContext.getPlayer();
+        BlockState state = level.getBlockState(pos);
         if (player != null && (level.getBlockState(pos).is(CozyTags.CLEANS_DISHES))) {
             if (player.distanceToSqr(pos.getX() + 0.5f, pos.getY() + 0.5f, pos.getZ() + 0.5f) <= 2.0f) {
                 player.startUsingItem(pContext.getHand());
@@ -85,6 +89,8 @@ public class DirtyServingPlateItem extends Item {
                 ItemStack cleanPlate = new ItemStack(CozyRegistry.ItemRegistry.SERVING_PLATE.get());
                 if (!player.getInventory().add(cleanPlate)) player.drop(cleanPlate, false);
                 player.stopUsingItem();
+                player.awardStat(Stats.CUSTOM.get(CozyRegistry.CustomStatsRegistry.DISHES_CLEANED.get()));
+                NeoForge.EVENT_BUS.post(new DishCleanedEvent(player));
             }
         }
     }

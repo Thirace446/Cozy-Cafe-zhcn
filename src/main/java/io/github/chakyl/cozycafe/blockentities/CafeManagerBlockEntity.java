@@ -10,6 +10,8 @@ import io.github.chakyl.cozycafe.cafemodifiers.DecorBlock;
 import io.github.chakyl.cozycafe.data.*;
 import io.github.chakyl.cozycafe.entities.CustomerEntity;
 import io.github.chakyl.cozycafe.gui.CafeManagerMenu;
+import io.github.chakyl.cozycafe.modevents.CafeClosedEvent;
+import io.github.chakyl.cozycafe.modevents.CafeOpenedEvent;
 import io.github.chakyl.cozycafe.network.ClientBoundCafeCannotOpenPacket;
 import io.github.chakyl.cozycafe.network.EvilPacketsIHateThem;
 import io.github.chakyl.cozycafe.util.CustomerEntityUtils;
@@ -39,6 +41,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -80,7 +83,7 @@ public class CafeManagerBlockEntity extends BlockEntity implements MenuProvider 
                 this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(), 3);
                 return;
             }
-            int resolvedInterval = (int) ((20 * ((long) CozyCafe.CONFIG.customerSpawnInterval.get() * (1 - ((double) Math.max(0, this.reputation - 1) / 5000)))) * spawnIntervalMult);
+            int resolvedInterval = Math.max(20, (int) ((20 * ((long) CozyCafe.CONFIG.customerSpawnInterval.get() * (1 - ((double) Math.max(0, this.reputation - 1) / 5000)))) * spawnIntervalMult));
             if ((level.getGameTime() %  resolvedInterval == 0)) {
                 assignCustomersInArea(level, pos, state);
             }
@@ -166,7 +169,7 @@ public class CafeManagerBlockEntity extends BlockEntity implements MenuProvider 
 
         Collections.shuffle(availableMenuPositions);
         if (EVENT_LOGGING) CozyCafe.LOGGER.info("[CAFE] Max Potential: " + availableMenuPositions.size());
-        if (!serverLevel.isLoaded(this.linkedSign) || availableMenuPositions.isEmpty()) return;
+        if (this.linkedSign == null || !serverLevel.isLoaded(this.linkedSign) || availableMenuPositions.isEmpty()) return;
         int i = 0;
         for (BlockPos menuPos : availableMenuPositions) {
             if (level.getBlockEntity(menuPos) instanceof CafeMenuBlockEntity cafeMenuBlockEntity && serverLevel.getBlockState(this.linkedSign).is(CozyRegistry.BlockRegistry.CAFE_SIGN.get())) {
@@ -220,7 +223,7 @@ public class CafeManagerBlockEntity extends BlockEntity implements MenuProvider 
         if (cafeAreaRender == null) {
             BlockPos firstPos = this.getFirstPos(this.getBlockState(), this.getBlockPos());
             BlockPos secondPos = this.getSecondPos(this.getBlockState(), this.getBlockPos());
-            cafeAreaRender = new AABB(firstPos.getX(), firstPos.getY(), firstPos.getZ(), secondPos.getX() + 1, secondPos.getY() + 1, secondPos.getZ() + 1);
+            cafeAreaRender = AABB.encapsulatingFullBlocks(firstPos, secondPos);
         }
         return cafeAreaRender;
     }
@@ -347,7 +350,7 @@ public class CafeManagerBlockEntity extends BlockEntity implements MenuProvider 
 
     public void toggleOpenFromMenu(ServerPlayer player) {
         if (!this.open && !this.canBeOpened(player)) return;
-        this.toggleOpen();
+        this.toggleOpen(player);
     }
 
     private boolean canBeOpened(ServerPlayer player) {
@@ -390,8 +393,14 @@ public class CafeManagerBlockEntity extends BlockEntity implements MenuProvider 
         return false;
     }
 
-    public void toggleOpen() {
-        this.setOpen(!this.open, true);
+    public void toggleOpen(Player player) {
+        boolean newState = !this.open;
+        if (newState) {
+            NeoForge.EVENT_BUS.post(new CafeOpenedEvent(player, this));
+        } else {
+            NeoForge.EVENT_BUS.post(new CafeClosedEvent(player, this));
+        }
+        this.setOpen(newState, true);
     }
 
     public void setOpen(boolean open, boolean forceClose) {
@@ -401,7 +410,7 @@ public class CafeManagerBlockEntity extends BlockEntity implements MenuProvider 
             this.level.sendBlockUpdated(this.getBlockPos(), this.getBlockState(), this.getBlockState(), 3);
         }
         CafeSignBlockEntity cafeSignBlockEntity = null;
-        if (this.level.isLoaded(this.linkedSign) && this.level.getBlockEntity(this.linkedSign) instanceof CafeSignBlockEntity sign) {
+        if (this.linkedSign != null && this.level.isLoaded(this.linkedSign) && this.level.getBlockEntity(this.linkedSign) instanceof CafeSignBlockEntity sign) {
             cafeSignBlockEntity = sign;
         }
         if (cafeSignBlockEntity == null) return;
@@ -540,16 +549,16 @@ public class CafeManagerBlockEntity extends BlockEntity implements MenuProvider 
 
     private void handleReputation(CafeMenuItem menuItem, ItemStack handStack, double waitTimeDiff) {
         double increase = switch (menuItem.category()) {
-            case DRINK -> 2;
-            case MAIN -> 10;
-            case DESSERT -> 4;
+            case DRINK -> CozyCafe.CONFIG.drinkReputationGain.get();
+            case MAIN -> CozyCafe.CONFIG.mainReputationGain.get();
+            case DESSERT -> CozyCafe.CONFIG.dessertReputationGain.get();
         };
         if (CozyCafe.QUALITY_FOOD_INSTALLED) {
             increase = getQualityIncrease(handStack, increase);
         }
-        if (waitTimeDiff >= 0.95) increase *= 2;
-        if (waitTimeDiff >= 0.75) increase *= 1.5;
-        if (waitTimeDiff >= 5) increase *= 1.25;
+        if (waitTimeDiff <= 0.05) increase *= 2;
+        if (waitTimeDiff <= 0.25) increase *= 1.5;
+        if (waitTimeDiff <= 0.5) increase *= 1.25;
         if (EVENT_LOGGING) CozyCafe.LOGGER.info("[CAFE] Reputation: +" + increase);
         this.increaseReputation((int) Math.floor(increase));
     }

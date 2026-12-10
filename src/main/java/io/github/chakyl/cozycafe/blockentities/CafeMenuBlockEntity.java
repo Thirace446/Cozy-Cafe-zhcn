@@ -5,12 +5,12 @@ import io.github.chakyl.cozycafe.CozyCafe;
 import io.github.chakyl.cozycafe.CozyRegistry;
 import io.github.chakyl.cozycafe.blocks.CafeMenuBlock;
 import io.github.chakyl.cozycafe.cafemodifiers.CafeModifiers;
-import io.github.chakyl.cozycafe.data.CafeMenuItem;
-import io.github.chakyl.cozycafe.data.CafeMenuItemRegistry;
-import io.github.chakyl.cozycafe.data.CafeModifier;
-import io.github.chakyl.cozycafe.data.CafeTheme;
+import io.github.chakyl.cozycafe.cafemodifiers.ModifierAction;
+import io.github.chakyl.cozycafe.cafemodifiers.NumberAction;
+import io.github.chakyl.cozycafe.data.*;
 import io.github.chakyl.cozycafe.entities.CustomerEntity;
 import io.github.chakyl.cozycafe.item.ServingPlateItem;
+import io.github.chakyl.cozycafe.modevents.DishServedEvent;
 import io.github.chakyl.cozycafe.util.CustomerEntityUtils;
 import io.github.chakyl.cozycafe.util.CustomerTarget;
 import io.github.chakyl.cozycafe.util.ModifierUtils;
@@ -30,6 +30,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.stats.Stats;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PathfinderMob;
@@ -39,12 +40,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.text.NumberFormat;
 import java.util.Locale;
 
-import static io.github.chakyl.cozycafe.tags.CozyTags.PICKLE;
 import static io.github.chakyl.cozycafe.util.PaymentUtils.getMultAttributeMultiplier;
 import static io.github.chakyl.cozycafe.util.QualityFoods.getQualityPriceIncrease;
 
@@ -121,8 +122,7 @@ public class CafeMenuBlockEntity extends BlockEntity {
                         if (this.hasMains()) {
                             if (this.currentCourse == 2) {
                                 if (!this.droppedItem.isEmpty()) {
-                                    pLevel.addFreshEntity(new ItemEntity(pLevel, pPos.getX() + 0.5, pPos.getY() + 0.5, pPos.getZ() + 0.5, this.droppedItem));
-                                    this.droppedItem = ItemStack.EMPTY;
+                                    dropUsedItem(pLevel, pPos);
                                     this.level.setBlock(this.worldPosition, pState.setValue(CafeMenuBlock.DISH, false), 3);
                                 } else {
                                     if (CozyCafe.CONFIG.platingRequired.get()) {
@@ -132,8 +132,7 @@ public class CafeMenuBlockEntity extends BlockEntity {
                                     }
                                 }
                             } else if (currentCourse == 1 && !this.droppedItem.isEmpty()) {
-                                pLevel.addFreshEntity(new ItemEntity(pLevel, pPos.getX() + 0.5, pPos.getY() + 0.5, pPos.getZ() + 0.5, this.droppedItem));
-                                this.droppedItem = ItemStack.EMPTY;
+                                dropUsedItem(pLevel, pPos);
                             }
                         }
                         if (shouldClose) {
@@ -159,6 +158,13 @@ public class CafeMenuBlockEntity extends BlockEntity {
                 }
             }
         }
+    }
+
+    private void dropUsedItem(Level pLevel, BlockPos pPos) {
+        ItemEntity itemEntity = new ItemEntity(pLevel, pPos.getX() + 0.5, pPos.getY() + 0.5, pPos.getZ() + 0.5, this.droppedItem);
+        itemEntity.setDeltaMovement(0.0, 0.0, 0.0);
+        pLevel.addFreshEntity(itemEntity);
+        this.droppedItem = ItemStack.EMPTY;
     }
 
     private CafeManagerBlockEntity getCafeManager(Level level) {
@@ -211,7 +217,9 @@ public class CafeMenuBlockEntity extends BlockEntity {
             pPlayer.level().playSound(null, pPlayer.getX(), pPlayer.getY(), pPlayer.getZ(), SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
             CafeManagerBlockEntity cafeManagerBlockEntity = this.getCafeManager(this.level);
             if (cafeManagerBlockEntity != null) {
-                cafeManagerBlockEntity.handleSuccessfulServe(menuItem, resolvedStack, (double) maxWaitTime / this.waitTime);
+                cafeManagerBlockEntity.handleSuccessfulServe(menuItem, resolvedStack, (double)  this.waitTime / maxWaitTime);
+
+                pPlayer.awardStat(Stats.CUSTOM.get(CozyRegistry.CustomStatsRegistry.DISHES_SERVED.get()));
                 this.handlePayment(pPos, pPlayer, cafeManagerBlockEntity, menuItem, resolvedStack);
             }
             this.waitTime = -1;
@@ -232,7 +240,7 @@ public class CafeMenuBlockEntity extends BlockEntity {
             if (activeTheme.modifier() != null) {
                 resolvedPrice = ModifierUtils.getModifierResolvedPrice(menuItem, tipPhase, activeTheme.modifier(), resolvedPrice);
             }
-            if (menuItem.themes().contains(activeTheme.themeId())) resolvedPrice /= 2;
+            if (activeTheme.modifier() != null && !activeTheme.modifier().flavorsImpacted().isEmpty() && activeTheme.modifier().canAffectDish(menuItem)) resolvedPrice /= 2;
 
         }
         return (int) Math.floor(resolvedPrice);
@@ -241,26 +249,17 @@ public class CafeMenuBlockEntity extends BlockEntity {
     public void handlePayment(BlockPos pPos, Player pPlayer, CafeManagerBlockEntity cafeManagerBlockEntity, CafeMenuItem cafeMenuItem, ItemStack handStack) {
         double resolvedPrice = cafeMenuItem.price();
 
-        if (CozyCafe.KUBEJS_INSTALLED) {
-            if (cafeMenuItem.item().getDefaultInstance().is(PICKLE) && ((PlayerKJS) pPlayer).kjs$getStages().has(CozyCafe.CONFIG.pickle_bonus_stage.get())) {
-                resolvedPrice *= 2;
-            }
-        }
-        if (CozyCafe.QUALITY_FOOD_INSTALLED) {
-            resolvedPrice = getQualityPriceIncrease(pPlayer, handStack, resolvedPrice);
-        }
-        resolvedPrice = getPriceFromModifiers((int) Math.floor(resolvedPrice), cafeMenuItem, cafeManagerBlockEntity.getCafeModifiers(), cafeManagerBlockEntity.getActiveTheme(), false);
+        resolvedPrice = getResolvedBasePrice(pPlayer, cafeManagerBlockEntity, cafeMenuItem, handStack, resolvedPrice);
         if (this.waitTime < maxWaitTime) {
-            // In theory this would make your mult start at 2x and then slowly reduce to 1 for service speed
-            int tip = (int) Math.floor(resolvedPrice * (2 - ((double) this.waitTime / maxWaitTime)));
-            tip = getPriceFromModifiers(tip, cafeMenuItem, cafeManagerBlockEntity.getCafeModifiers(), cafeManagerBlockEntity.getActiveTheme(), true);
-            resolvedPrice += tip;
+            resolvedPrice += getTip((PlayerKJS) pPlayer, cafeManagerBlockEntity, cafeMenuItem, resolvedPrice);
         }
         resolvedPrice *= getMultAttributeMultiplier(pPlayer, cafeMenuItem);
         int finalPrice = Mth.floor(resolvedPrice);
+
+        NeoForge.EVENT_BUS.post(new DishServedEvent(pPlayer, cafeManagerBlockEntity, handStack, finalPrice));
         if (CozyCafe.CONFIG.numismaticsUtilsPayment.get() && CozyCafe.NUMISMATICS_UTILS_INSTALLED) {
             CurioUtils.depositIntoPersonalOrCurio(this.level, pPlayer, finalPrice);
-            pPlayer.displayClientMessage(Component.translatable("block.cozycafe.cafe_menu.payment", NumberFormat.getNumberInstance(Locale.US).format(finalPrice)), true);
+           if (CozyCafe.CONFIG.showMoneyGained.get()) pPlayer.displayClientMessage(Component.translatable("block.cozycafe.cafe_menu.payment", NumberFormat.getNumberInstance(Locale.US).format(finalPrice)), true);
         } else {
             for (ItemStack stack : PaymentUtils.getPaymentItems(finalPrice)) {
                 if (!stack.isEmpty()) {
@@ -268,6 +267,49 @@ public class CafeMenuBlockEntity extends BlockEntity {
                 }
             }
         }
+    }
+
+    private double getResolvedBasePrice(Player pPlayer, CafeManagerBlockEntity cafeManagerBlockEntity, CafeMenuItem cafeMenuItem, ItemStack handStack, double resolvedPrice) {
+        if (CozyCafe.KUBEJS_INSTALLED) {
+            for (CafePlayerStageImpact stageImpact : CafePlayerStageImpactRegistry.INSTANCE.getValues()) {
+                if (((PlayerKJS) pPlayer).kjs$getStages().has(stageImpact.stage()) && cafeMenuItem.item().getDefaultInstance().is(stageImpact.itemsImpacted())) {
+                    ModifierAction action = stageImpact.priceActions().getPrice();
+                    if (!action.isEmpty()) {
+                        if (action.action() == NumberAction.ADD) {
+                            resolvedPrice += (int) action.value();
+                        } else {
+                            resolvedPrice = (int) Math.floor(resolvedPrice * action.value());
+                        }
+                    }
+                }
+            }
+        }
+        if (CozyCafe.QUALITY_FOOD_INSTALLED) {
+            resolvedPrice = getQualityPriceIncrease(pPlayer, handStack, resolvedPrice);
+        }
+        resolvedPrice = getPriceFromModifiers((int) Math.floor(resolvedPrice), cafeMenuItem, cafeManagerBlockEntity.getCafeModifiers(), cafeManagerBlockEntity.getActiveTheme(), false);
+        return resolvedPrice;
+    }
+
+    private int getTip(PlayerKJS pPlayer, CafeManagerBlockEntity cafeManagerBlockEntity, CafeMenuItem cafeMenuItem, double resolvedPrice) {
+        // In theory this would make your mult start at 2x and then slowly reduce to 1 for service speed
+        int tip = (int) Math.floor(resolvedPrice * (2 - ((double) this.waitTime / maxWaitTime)));
+        if (CozyCafe.KUBEJS_INSTALLED) {
+            for (CafePlayerStageImpact stageImpact : CafePlayerStageImpactRegistry.INSTANCE.getValues()) {
+                if (pPlayer.kjs$getStages().has(stageImpact.stage()) && cafeMenuItem.item().getDefaultInstance().is(stageImpact.itemsImpacted())) {
+                    ModifierAction action = stageImpact.priceActions().getTip();
+                    if (!action.isEmpty()) {
+                        if (action.action() == NumberAction.ADD) {
+                            tip += (int) action.value();
+                        } else {
+                            tip = (int) Math.floor(tip * action.value());
+                        }
+                    }
+                }
+            }
+        }
+        tip = getPriceFromModifiers(tip, cafeMenuItem, cafeManagerBlockEntity.getCafeModifiers(), cafeManagerBlockEntity.getActiveTheme(), true);
+        return tip;
     }
 
 
