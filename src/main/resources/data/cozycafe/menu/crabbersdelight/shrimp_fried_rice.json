@@ -1,7 +1,7 @@
 {
-	"conditions": [
+	"neoforge:conditions": [
 		{
-			"type": "forge:mod_loaded",
+			"type": "neoforge:mod_loaded",
 			"modid": "crabbersdelight"
 		}
 	],
@@ -9,6 +9,5 @@
 	"category": "main",
 	"price": 24,
 	"product_type": "farmer",
-	"flavors": [],
-	"themes": []
+	"flavors": []
 }

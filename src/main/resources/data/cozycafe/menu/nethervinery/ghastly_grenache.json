@@ -1,7 +1,7 @@
 {
-	"conditions": [
+	"neoforge:conditions": [
 		{
-			"type": "forge:mod_loaded",
+			"type": "neoforge:mod_loaded",
 			"modid": "nethervinery"
 		}
 	],
@@ -9,6 +9,5 @@
 	"category": "drink",
 	"price": 60,
 	"product_type": "artisan",
-	"flavors": [],
-	"themes": []
+	"flavors": []
 }

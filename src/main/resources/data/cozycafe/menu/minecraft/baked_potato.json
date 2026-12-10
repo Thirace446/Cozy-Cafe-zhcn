@@ -2,6 +2,5 @@
 	"item": "minecraft:baked_potato",
 	"category": "main",
 	"price": 1,
-	"flavors": ["vegan", "hot", "light"],
-	"themes": ["casual"]
+	"flavors": ["vegan", "hot"]
 }

@@ -3,6 +3,7 @@ package io.github.chakyl.cozycafe.gui;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.chakyl.cozycafe.CozyCafe;
+import io.github.chakyl.cozycafe.CozyRegistry;
 import io.github.chakyl.cozycafe.data.CafeMenuItem;
 import io.github.chakyl.cozycafe.data.CafeMenuItemRegistry;
 import io.github.chakyl.cozycafe.network.EvilPacketsIHateThem;
@@ -13,26 +14,32 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ImageButton;
+import net.minecraft.client.gui.components.WidgetSprites;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
+import static io.github.chakyl.cozycafe.CozyCafe.loc;
 import static io.github.chakyl.cozycafe.util.GeneralUtils.formatPrice;
+import static io.github.chakyl.cozycafe.util.GeneralUtils.getMenuItemTooltip;
 
 @OnlyIn(Dist.CLIENT)
 public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu> {
 
-    private static final ResourceLocation GUI_LOCATION = new ResourceLocation(CozyCafe.MODID, "textures/gui/menu_selector.png");
+    private static final ResourceLocation GUI_LOCATION = loc("textures/gui/menu_selector.png");
     private static final int TEXTURE_WIDTH = 256;
     private static final int TEXTURE_HEIGHT = 256;
     private static final int SELL_ITEM_1_X = 5;
@@ -55,6 +62,7 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
     private boolean isDragging;
     private List<ItemStack> cafeMenu = new ArrayList<>();
     private final CafeMenuItemButton[] cafeMenuItemButtons = new CafeMenuItemButton[NUMBER_OF_MENU_BUTTONS];
+    private static final WidgetSprites DELEETE_BUTTON_SPRITES = new WidgetSprites(GUI_LOCATION, GUI_LOCATION);
 
     public MenuSelectorScreen(MenuSelectorMenu pMenu, Inventory pPlayerInventory, Component pTitle) {
         super(pMenu, pPlayerInventory, pTitle);
@@ -77,14 +85,11 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
         cafeMenu = this.menu.getCafeMenu();
         for (int l = 0; l < NUMBER_OF_MENU_BUTTONS; ++l) {
             final int slotIndex = l;
-            this.cafeMenuItemButtons[l] = this.addRenderableWidget(new CafeMenuItemButton(leftPos + 140, offset, l, 15, 15, 176, 32, 16, GUI_LOCATION, 256, 256, (button) -> {
-                if (button instanceof CafeMenuItemButton) {
-                    int itemIndex = this.menu.getCafeMenu().size() > 4 ? this.scrollOff + slotIndex : slotIndex;
-                    if (itemIndex < this.menu.getCafeMenu().size()) {
-                        this.postButtonClick(itemIndex);
-                    }
+            this.cafeMenuItemButtons[l] = this.addRenderableWidget(new CafeMenuItemButton(leftPos + 140, offset, l, 15, 15, DELEETE_BUTTON_SPRITES, (button) -> {
+                int itemIndex = this.menu.getCafeMenu().size() > 4 ? this.scrollOff + slotIndex : slotIndex;
+                if (itemIndex < this.menu.getCafeMenu().size()) {
+                    this.postButtonClick(itemIndex);
                 }
-
             }));
             offset += MENU_BUTTON_HEIGHT;
         }
@@ -121,17 +126,8 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
                     int priceOffset = 16;
                     gfx.drawString(this.font, priceStr, l + TRADE_BUTTON_WIDTH - font.width(priceStr) - priceOffset, j1 + 4, 16777215, true);
 
-
                     if (pMouseX >= l && pMouseX < l + TRADE_BUTTON_WIDTH - priceOffset && pMouseY >= j1 && pMouseY < j1 + MENU_BUTTON_HEIGHT) {
-                        List<Component> tooltipList = new ArrayList<>(getTooltipFromItem(Minecraft.getInstance(), cafeMenuItem.item().getDefaultInstance()));
-                        tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.price", formatPrice(cafeMenuItem.price())));
-                        tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.item_category", Component.translatable("category.cozycafe." + cafeMenuItem.category().toString().toLowerCase()).getString()).withStyle(ChatFormatting.GRAY));
-                        if (cafeMenuItem.bowlFood()) {
-                            tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.bowl_food").withStyle(ChatFormatting.GRAY));
-                        }
-                        if (cafeMenuItem.bottleDrink()) {
-                            tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.bottle_drink").withStyle(ChatFormatting.RED));
-                        }
+                        final List<Component> tooltipList = getMenuItemTooltip(cafeMenuItem.item().getDefaultInstance(), cafeMenuItem);
                         gfx.renderTooltip(this.font, tooltipList, cafeMenuItem.item().getDefaultInstance().getTooltipImage(), pMouseX, pMouseY);
                     }
 
@@ -170,7 +166,6 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
 
     @Override
     public void render(GuiGraphics pGuiGraphics, int pMouseX, int pMouseY, float pPartialTick) {
-        this.renderBackground(pGuiGraphics);
         super.render(pGuiGraphics, pMouseX, pMouseY, pPartialTick);
         this.renderTooltip(pGuiGraphics, pMouseX, pMouseY);
     }
@@ -181,10 +176,10 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
         MenuItemSelectionState currentStatus = MenuItemSelectionState.fromCode(this.menu.getMenuItemAdditionStatus());
         if (currentStatus != lastStatus) {
             if (currentStatus == MenuItemSelectionState.VALID) {
-                Minecraft.getInstance().player.playSound(SoundEvents.NOTE_BLOCK_CHIME.get(), 1.0F, 1.0F);
+                Minecraft.getInstance().player.playSound(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0F, 1.0F);
                 this.cafeMenu = this.menu.getCafeMenu();
             } else if (currentStatus == MenuItemSelectionState.INVALID) {
-                Minecraft.getInstance().player.playSound(SoundEvents.NOTE_BLOCK_BASS.get(), 1.0F, 1.0F);
+                Minecraft.getInstance().player.playSound(SoundEvents.NOTE_BLOCK_BASS.value(), 1.0F, 1.0F);
             }
             this.lastStatus = currentStatus;
         }
@@ -196,15 +191,7 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
             ItemStack itemStack = this.hoveredSlot.getItem();
             CafeMenuItem cafeMenuItem = CafeMenuItemRegistry.INSTANCE.getForItem(itemStack.getItem());
             if (cafeMenuItem != null) {
-                List<Component> tooltipList = new ArrayList<>(getTooltipFromItem(Minecraft.getInstance(), itemStack));
-                tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.price", cafeMenuItem.price()));
-                tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.item_category", Component.translatable("category.cozycafe." + cafeMenuItem.category().toString().toLowerCase()).getString()).withStyle(ChatFormatting.GRAY));
-                if (cafeMenuItem.bowlFood()) {
-                    tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.bowl_food").withStyle(ChatFormatting.GRAY));
-                }
-                if (cafeMenuItem.bottleDrink()) {
-                    tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.bottle_drink").withStyle(ChatFormatting.RED));
-                }
+                final List<Component> tooltipList = getMenuItemTooltip(itemStack, cafeMenuItem);
                 guiGraphics.renderTooltip(this.font, tooltipList, itemStack.getTooltipImage(), mouseX, mouseY);
             } else {
                 super.renderTooltip(guiGraphics, mouseX, mouseY);
@@ -213,6 +200,8 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
             super.renderTooltip(guiGraphics, mouseX, mouseY);
         }
     }
+
+
 
     public boolean mouseScrolled(double pMouseX, double pMouseY, double pDelta) {
         int i = this.cafeMenu.size();
@@ -277,8 +266,8 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
     class CafeMenuItemButton extends ImageButton {
         final int index;
 
-        public CafeMenuItemButton(int pX, int pY, int pIndex, int pWidth, int pHeight, int pXTexStart, int pYTexStart, int pYDiffTex, ResourceLocation pResourceLocation, int pTextureWidth, int pTextureHeight, Button.OnPress pOnPress) {
-            super(pX, pY, pWidth, pHeight, pXTexStart, pYTexStart, pYDiffTex, pResourceLocation, pTextureWidth, pTextureHeight, pOnPress);
+        public CafeMenuItemButton(int pX, int pY, int pIndex, int pWidth, int pHeight, WidgetSprites pWidgetSprites, Button.OnPress pOnPress) {
+            super(pX, pY, pWidth, pHeight, pWidgetSprites, pOnPress);
             this.index = pIndex;
             this.visible = false;
         }
@@ -287,6 +276,20 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
             return this.index;
         }
 
+        @Override
+        public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+            int u = 176;
+            int v = 32;
+
+            if (!this.active) {
+                v += 16;
+
+            } else if (this.isHoveredOrFocused()) {
+                v += 16;
+            }
+
+            guiGraphics.blit(GUI_LOCATION, this.getX(), this.getY(), u, v, this.width, this.height, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+        }
         public void renderToolTip(GuiGraphics pGuiGraphics, int pMouseX, int pMouseY) {
             if (this.isHovered && MenuSelectorScreen.this.cafeMenu.size() > this.index + MenuSelectorScreen.this.scrollOff) {
                 List<Component> tooltipList = new ArrayList<>(3);
@@ -294,7 +297,6 @@ public class MenuSelectorScreen extends AbstractContainerScreen<MenuSelectorMenu
                 tooltipList.add(cafeMenuItem.item().getDefaultInstance().getHoverName());
                 tooltipList.add(Component.translatable("gui.cozycafe.menu_selector.remove").withStyle(ChatFormatting.RED));
 
-                // TODO: 1.1 - Flavors and themes
                 pGuiGraphics.renderTooltip(MenuSelectorScreen.this.font, tooltipList, Items.ACACIA_FENCE.getDefaultInstance().getTooltipImage(), pMouseX, pMouseY);
 
             }

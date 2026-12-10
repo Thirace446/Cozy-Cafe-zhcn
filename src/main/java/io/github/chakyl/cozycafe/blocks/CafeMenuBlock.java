@@ -1,11 +1,14 @@
 package io.github.chakyl.cozycafe.blocks;
 
+import io.github.chakyl.cozycafe.CozyRegistry;
 import io.github.chakyl.cozycafe.blockentities.CafeMenuBlockEntity;
-import io.github.chakyl.cozycafe.registry.CozyRegistry;
+import io.github.chakyl.cozycafe.modevents.CafeOpenedEvent;
+import io.github.chakyl.cozycafe.modevents.DishServedEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -24,7 +27,8 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
 
 import javax.annotation.Nullable;
 
@@ -65,16 +69,20 @@ public class CafeMenuBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public InteractionResult use(BlockState pState, Level pLevel, BlockPos pPos, Player pPlayer, InteractionHand pHand, BlockHitResult pHit) {
+    public ItemInteractionResult useItemOn(ItemStack pStack, BlockState pState, Level pLevel, BlockPos pPos, Player pPlayer, InteractionHand pHand, BlockHitResult pHit) {
         if (!pLevel.isClientSide && pHand == InteractionHand.MAIN_HAND) {
-            if (pPlayer instanceof FakePlayer) return InteractionResult.sidedSuccess(pLevel.isClientSide());
+            if (pPlayer instanceof FakePlayer) return ItemInteractionResult.sidedSuccess(pLevel.isClientSide());
             BlockEntity entity = pLevel.getBlockEntity(pPos);
             ItemStack handStack = pPlayer.getItemInHand(pHand);
             if (entity instanceof CafeMenuBlockEntity cafeMenuBlockEntity) {
-                if (!handStack.isEmpty() && cafeMenuBlockEntity.canServe()) {
-                    pPlayer.swing(pHand);
-                    cafeMenuBlockEntity.handleServe(pPos, pPlayer, handStack);
-                    return InteractionResult.CONSUME;
+                if (cafeMenuBlockEntity.canServe()) {
+                    if (!handStack.isEmpty()) {
+                        pPlayer.swing(pHand);
+                        cafeMenuBlockEntity.handleServe(pPos, pPlayer, handStack);
+                        return ItemInteractionResult.CONSUME;
+                    } else {
+                        pPlayer.displayClientMessage(Component.translatable("block.cozycafe.cafe_menu.customer_wants", Component.translatable(cafeMenuBlockEntity.getRequestedItem().getDescriptionId())), true);
+                    }
                 } else {
                     cafeMenuBlockEntity.handleClearDirtyIfPossible(pPos, pPlayer, handStack);
                 }
@@ -82,7 +90,7 @@ public class CafeMenuBlock extends Block implements EntityBlock {
                 throw new IllegalStateException("No Container Provider for Cafe Manager!");
             }
         }
-        return InteractionResult.sidedSuccess(pLevel.isClientSide());
+        return ItemInteractionResult.SUCCESS;
     }
 
     @Nullable

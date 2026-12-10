@@ -3,6 +3,5 @@
   "category": "drink",
   "bottle_drink": true,
   "price": 1,
-  "flavors": ["neutral"],
-  "themes": ["casual", "fancy"]
+  "flavors": []
 }

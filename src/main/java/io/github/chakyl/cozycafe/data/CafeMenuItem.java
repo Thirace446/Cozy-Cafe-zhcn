@@ -1,28 +1,24 @@
 package io.github.chakyl.cozycafe.data;
 
 import com.google.common.base.Preconditions;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
-import com.mojang.serialization.DataResult;
-import com.mojang.serialization.DynamicOps;
-import com.mojang.serialization.JsonOps;
-import dev.shadowsoffire.placebo.codec.CodecProvider;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.chakyl.cozycafe.CozyCafe;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.GsonHelper;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.Tags;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 import static io.github.chakyl.cozycafe.util.FoodClassificationUtils.dropsBottle;
 import static io.github.chakyl.cozycafe.util.FoodClassificationUtils.dropsBowl;
-
 
 /**
  * @param item
@@ -30,17 +26,49 @@ import static io.github.chakyl.cozycafe.util.FoodClassificationUtils.dropsBowl;
  * @param price
  * @param bowlFood
  * @param bottleDrink
- * @param themes
  * @param flavors
  */
-public record CafeMenuItem(Item item, MenuItemCategory category, String multAttribute, int price, boolean bowlFood,
+public record CafeMenuItem(Item item, Item itemRender, Block blockRender, MenuItemCategory category,
+                           String multAttribute, int price, boolean bowlFood,
                            Item bowl, boolean bottleDrink, Item bottle,
-                           List<String> themes,
-                           List<String> flavors) implements CodecProvider<CafeMenuItem> {
-    public static final Codec<CafeMenuItem> CODEC = new CafeMenuItemCodec();
+                           List<String> flavors) implements AbstractCafeMenuItem {
+    public static final Codec<CafeMenuItem> CODEC = RecordCodecBuilder.create(inst -> inst
+            .group(
+                    BuiltInRegistries.ITEM.byNameCodec().fieldOf("item").forGetter(CafeMenuItem::item),
+                    BuiltInRegistries.ITEM.byNameCodec().optionalFieldOf("item_render", Items.AIR).forGetter(CafeMenuItem::itemRender),
+                    BuiltInRegistries.BLOCK.byNameCodec().optionalFieldOf("block_render", Blocks.AIR).forGetter(CafeMenuItem::blockRender),
+                    Codec.STRING.optionalFieldOf("category", ",main").xmap(
+                            s -> switch (s.toLowerCase()) {
+                                case "dessert" -> MenuItemCategory.DESSERT;
+                                case "drink" -> MenuItemCategory.DRINK;
+                                default -> MenuItemCategory.MAIN;
+                            },
+                            menuItemCategory -> switch (menuItemCategory) {
+                                case DESSERT -> "dessert";
+                                case DRINK -> "drink";
+                                default -> "main";
+                            }
+                    ).forGetter(CafeMenuItem::category),
+                    Codec.STRING.optionalFieldOf("mult_attribute", "").forGetter(CafeMenuItem::multAttribute),
+                    Codec.intRange(1, Integer.MAX_VALUE).fieldOf("price").orElse(-1).forGetter(CafeMenuItem::price),
+                    Codec.BOOL.optionalFieldOf("bowl_food").forGetter(CMI -> Optional.of(CMI.bowlFood())),
+                    BuiltInRegistries.ITEM.byNameCodec().optionalFieldOf("bowl", Items.BOWL).forGetter(CafeMenuItem::bowl),
+                    Codec.BOOL.optionalFieldOf("bottle_drink").forGetter(CMI -> Optional.of(CMI.bottleDrink())),
+                    BuiltInRegistries.ITEM.byNameCodec().optionalFieldOf("bottle", Items.GLASS_BOTTLE).forGetter(CafeMenuItem::bottle),
+                    Codec.STRING.listOf().optionalFieldOf("flavors").forGetter(CMI -> CMI.flavors().isEmpty() ? Optional.empty() : Optional.of(CMI.flavors()))
+            )
+            .apply(inst, (item, itemRender, blockRender, category, multAttribute, price, bowlFood, bowl, bottleDrink, bottle, flavors) -> {
+                ItemStack defaultInstance = item.getDefaultInstance();
+                int resolvedPrice = price == -1 ? getGeneratedPrice(defaultInstance) : price;
+                boolean resolvedBottleDrink = bottleDrink.orElseGet(() -> category == MenuItemCategory.DRINK && dropsBottle(defaultInstance));
+                boolean resolvedBowlFood = bowlFood.orElseGet(() -> dropsBowl(defaultInstance));
+                List<String> resolvedFlavors = addTagBasedFlavors(defaultInstance, flavors.orElse(List.of()));
+                return new CafeMenuItem(item, itemRender, blockRender, category, multAttribute, resolvedPrice, resolvedBowlFood, bowl, resolvedBottleDrink, bottle, resolvedFlavors);
+            }));
+
 
     public CafeMenuItem(CafeMenuItem other) {
-        this(other.item, other.category, other.multAttribute, other.price, other.bowlFood, other.bowl, other.bottleDrink, other.bottle, other.themes, other.flavors);
+        this(other.item, other.itemRender, other.blockRender, other.category, other.multAttribute, other.price, other.bowlFood, other.bowl, other.bottleDrink, other.bottle, other.flavors);
     }
 
 
@@ -48,6 +76,50 @@ public record CafeMenuItem(Item item, MenuItemCategory category, String multAttr
         Preconditions.checkNotNull(this.item, "Invalid item ID!");
         Preconditions.checkNotNull(this.category, "Invalid category!");
         return this;
+    }
+
+    private static List<String> addTagBasedFlavors(ItemStack item, List<String> flavors) {
+        Set<String> newFlavors = new LinkedHashSet<>(flavors);
+        if (item.is(Tags.Items.FOODS_COOKED_MEAT)) {
+            newFlavors.add("meat");
+            newFlavors.add("hot");
+        }
+        if (item.is(Tags.Items.FOODS_COOKED_FISH)) {
+            newFlavors.add("seafood");
+            newFlavors.add("hot");
+        }
+        if (item.is(Tags.Items.FOODS_BREAD)) {
+            newFlavors.add("bread");
+        }
+        if (item.is(Tags.Items.FOODS_GOLDEN)) {
+            newFlavors.add("metallic");
+        }
+        if (item.is(Tags.Items.FOODS_SOUP)) {
+            newFlavors.add("hot");
+            newFlavors.add("cold");
+        }
+        if (item.is(Tags.Items.FOODS_VEGETABLE)) {
+            newFlavors.add("vegan");
+        }
+        if (item.is(Tags.Items.FOODS_PIE)) {
+            newFlavors.add("sweet");
+            newFlavors.add("hot");
+        }
+        if (item.is(Tags.Items.FOODS_CANDY)) {
+            newFlavors.add("sweet");
+        }
+        if (item.is(Tags.Items.FOODS_BERRY) || item.is(Tags.Items.FOODS_FRUIT) || item.is(Tags.Items.DRINKS_JUICE)) {
+            newFlavors.add("fruity");
+        }
+        return new ArrayList<>(newFlavors);
+    }
+
+    private static int getGeneratedPrice(ItemStack food) {
+        FoodProperties foodProperties = food.get(DataComponents.FOOD);
+        if (foodProperties != null) {
+            return Math.max(1, (int) ((foodProperties.nutrition() * CozyCafe.CONFIG.valuePerNutrition.get()) + (foodProperties.saturation() * CozyCafe.CONFIG.valuePerSaturation.get())));
+        }
+        return 1;
     }
 
     @Override
@@ -59,107 +131,4 @@ public record CafeMenuItem(Item item, MenuItemCategory category, String multAttr
         DRINK, MAIN, DESSERT
     }
 
-    public static class CafeMenuItemCodec implements Codec<CafeMenuItem> {
-
-        @Override
-        public <T> DataResult<T> encode(CafeMenuItem input, DynamicOps<T> ops, T prefix) {
-            JsonObject obj = new JsonObject();
-
-            obj.addProperty("item", BuiltInRegistries.ITEM.getKey(input.item).toString());
-            obj.addProperty("category", switch (input.category) {
-                case MAIN -> "main";
-                case DESSERT -> "dessert";
-                case DRINK -> "drink";
-            });
-            obj.addProperty("mult_attribute", input.multAttribute);
-            obj.addProperty("price", input.price);
-            obj.addProperty("bowl_food", input.bowlFood);
-            obj.addProperty("bowl", BuiltInRegistries.ITEM.getKey(input.bowl).toString());
-            obj.addProperty("bottle_drink", input.bottleDrink);
-            obj.addProperty("bottle", BuiltInRegistries.ITEM.getKey(input.bottle).toString());
-            JsonArray themes = new JsonArray();
-            obj.add("themes", themes);
-            for (String theme : input.themes) {
-                themes.add(theme.replace("\"", ""));
-            }
-            JsonArray flavors = new JsonArray();
-            obj.add("flavors", flavors);
-            for (String flavor : input.flavors) {
-                flavors.add(flavor.replace("\"", ""));
-            }
-            return DataResult.success(JsonOps.INSTANCE.convertTo(ops, obj));
-        }
-
-        @Override
-        @SuppressWarnings({"unchecked", "rawtypes"})
-        public <T> DataResult<Pair<CafeMenuItem, T>> decode(DynamicOps<T> ops, T input) {
-            JsonObject obj = ops.convertTo(JsonOps.INSTANCE, input).getAsJsonObject();
-
-            Item food = Items.AIR;
-            if (obj.has("item")) {
-                food = BuiltInRegistries.ITEM.get(new ResourceLocation(GsonHelper.getAsString(obj, "item")));
-            }
-            MenuItemCategory menuItemCategory = MenuItemCategory.MAIN;
-            if (obj.has("category")) {
-                menuItemCategory = switch (GsonHelper.getAsString(obj, "category")) {
-                    case "drink" -> MenuItemCategory.DRINK;
-                    case "desert", "dessert" -> MenuItemCategory.DESSERT;
-                    default -> MenuItemCategory.MAIN;
-                };
-            }
-            String multAttribute = "";
-            if (obj.has("mult_attribute")) {
-                multAttribute = GsonHelper.getAsString(obj, "mult_attribute");
-            }
-            int price = 1;
-            if (obj.has("price")) {
-                price = GsonHelper.getAsInt(obj, "price");
-            } else {
-                if (food.isEdible() && food.getFoodProperties() != null) {
-                    FoodProperties foodProperties = food.getFoodProperties();
-                    price = Math.max(1, Math.round((foodProperties.getNutrition()) + (foodProperties.getSaturationModifier() * 3)));
-                }
-            }
-            boolean bowlFood = false;
-            if (menuItemCategory == MenuItemCategory.MAIN) {
-                if (obj.has("bowl_food")) {
-                    bowlFood = GsonHelper.getAsBoolean(obj, "bowl_food");
-                } else {
-                    bowlFood = dropsBowl(food.getDefaultInstance());
-                }
-            }
-            Item bowl = Items.BOWL;
-            if (obj.has("bowl")) {
-                bowl = BuiltInRegistries.ITEM.get(new ResourceLocation(GsonHelper.getAsString(obj, "bowl")));
-            }
-            boolean bottleDrink = false;
-            if (menuItemCategory == MenuItemCategory.DRINK) {
-                if (obj.has("bottle_drink")) {
-                    bottleDrink = GsonHelper.getAsBoolean(obj, "bottle_drink");
-                } else {
-                    bottleDrink = dropsBottle(food.getDefaultInstance());
-                }
-            }
-            Item bottle = Items.GLASS_BOTTLE;
-            if (obj.has("bottle")) {
-                bottle = BuiltInRegistries.ITEM.get(new ResourceLocation(GsonHelper.getAsString(obj, "bottle")));
-            }
-            List<String> themes = new ArrayList<>();
-            if (obj.has("themes")) {
-                for (JsonElement json : GsonHelper.getAsJsonArray(obj, "themes")) {
-                    themes.add(String.valueOf(json).replace("\"", ""));
-                }
-            }
-            List<String> flavors = new ArrayList<>();
-            if (obj.has("flavors")) {
-                for (JsonElement json : GsonHelper.getAsJsonArray(obj, "flavors")) {
-                    flavors.add(String.valueOf(json).replace("\"", ""));
-                }
-            }
-            return DataResult.success(Pair.of(new CafeMenuItem(food, menuItemCategory, multAttribute, price, bowlFood, bowl, bottleDrink, bottle, themes, flavors), input));
-        }
-
-    }
-
 }
-
